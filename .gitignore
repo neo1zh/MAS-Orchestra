@@ -1,0 +1,62 @@
+# General Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Packaging/build
+build/
+dist/
+*.egg-info/
+*.egg
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+env/
+
+# Test / typecheck / lint caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Editor
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+
+# Training/runtime outputs (Hydra/Ray/W&B etc.)
+outputs/
+multirun/
+wandb/
+ray_results/
+logs/
+log/
+*.log
+
+# Model/data artifacts (usually large)
+*.pt
+*.ckpt
+*.safetensors
+checkpoints/
+**/checkpoints/
+
+# Downloaded wheels (e.g., flash-attn/flashinfer)
+*.whl
+*.whl.*
+
+# Local run log placeholders in this repo
+{YourLogFile}
+verl/{YourLogFile}
+
+# data files
+data/
+
+# any pyc
+*.pyc

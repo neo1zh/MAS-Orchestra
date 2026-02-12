@@ -6,7 +6,11 @@ from typing import Any
 
 import openai
 from openai import APITimeoutError
-from together import Together, AsyncTogether
+try:
+    from together import Together, AsyncTogether
+except Exception:
+    Together = None
+    AsyncTogether = None
 
 from dataclasses import dataclass, field
 from typing import Any
@@ -36,19 +40,27 @@ class TogetherCompletionSampler(SamplerBase):
         mock_output: bool = False,
     ):
         self.api_key_name = "TOGETHER_API_KEY"
-        self.client = AsyncTogether(timeout=300)
-        # Note: Concurrency is now controlled at the RayAgentWorker level
-        
         # Convert OmegaConf objects to basic Python types (these are loaded fron config, so we need to convert them to basic types)
         self.model = self._convert_to_basic_type(model)
         self.system_message = self._convert_to_basic_type(system_message)
         self.temperature = self._convert_to_basic_type(temperature)
+        self.mock_output = mock_output
+        self.client = None
         self.no_temperature_models = [
             'gpt-5-nano',  # OpenAI model that doesn't support temperature
             # Add Together AI models that don't support temperature if any
             # Note: Most Together AI models support temperature, but some might have issues
         ]
-        self.mock_output = mock_output
+
+        if self.mock_output:
+            print("Together mock_output init: True")
+            return
+
+        if AsyncTogether is None:
+            raise ImportError("together package is not installed; set azr.mas_r1.mock_output=True or install together.")
+
+        self.client = AsyncTogether(timeout=300)
+        # Note: Concurrency is now controlled at the RayAgentWorker level
 
     def _convert_to_basic_type(self, value: Any) -> Any:
         """Convert OmegaConf objects to basic Python types."""
@@ -118,6 +130,9 @@ class TogetherCompletionSampler(SamplerBase):
                 if self.mock_output:
                     content = '<thinking>This is a mock output</thinking><answer>This is a mock answer</answer><correct>True</correct><feedback>This is a mock feedback</feedback>'
                 else:
+                    if self.client is None:
+                        raise RuntimeError("Together client is not initialized")
+
                     if safe_model in self.no_temperature_models:
                         safe_temperature = None
                         # For models that don't support temperature parameter

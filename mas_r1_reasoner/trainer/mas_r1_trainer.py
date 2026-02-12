@@ -300,6 +300,7 @@ class MASR1Trainer(RayPPOTrainer):
         sample_inputs = []
         sample_outputs = []
         sample_scores = []
+        reward_extra_infos_dict = {"reward": []}
 
         # Lists to collect samples grouped by source file
         samples_by_file = {}  # {source_file: {'inputs': [], 'outputs': [], 'scores': [], 'batches': [], 'reward_infos': []}}
@@ -309,9 +310,8 @@ class MASR1Trainer(RayPPOTrainer):
         mas_r1_code_execution_success = []
         mas_r1_final_answer_correctness = []
 
-        # Store first batch data for wandb logging
-        first_batch_test_batch = None
-        first_batch_reward_extra_info = None
+        # Store all validation batches for wandb logging alignment
+        all_validation_batches = []
 
         for batch_idx, batch_dict in enumerate(self.val_dataloader):
             main_rank_print(f"\n{'='*60}")
@@ -353,6 +353,9 @@ class MASR1Trainer(RayPPOTrainer):
             reward_tensor = reward_result["reward_tensor"]
             reward_extra_info = reward_result["reward_extra_info"]
             sample_outputs = reward_result["sample_outputs"]
+            for key, values in reward_extra_info.items():
+                if isinstance(values, list):
+                    reward_extra_infos_dict.setdefault(key, []).extend(values)
             # execution_results_dataproto = reward_result["final_output"]
 
             # Update test_batch to use expanded 32-size data for proper validation
@@ -410,6 +413,7 @@ class MASR1Trainer(RayPPOTrainer):
             # Calculate scores for wandb logging and per-file metrics
             scores = reward_tensor.sum(-1).cpu().tolist()
             sample_scores.extend(scores)
+            reward_extra_infos_dict["reward"].extend(scores)
             
             # Track source_file for per-file validation metrics
             if not hasattr(self, '_validation_per_file_metrics'):
@@ -428,10 +432,8 @@ class MASR1Trainer(RayPPOTrainer):
             data_source = test_batch.meta_info.get('mas_r1_data_source', 'math')
             data_source_lst.append([data_source] * reward_tensor.shape[0])
 
-            # Store first batch data for wandb logging
-            if first_batch_test_batch is None:
-                first_batch_test_batch = test_batch
-                first_batch_reward_extra_info = reward_extra_info
+            # Store each expanded validation batch so wandb logging can align with all samples
+            all_validation_batches.append(test_batch)
 
         # Log MAS-R1 specific metrics
         if mas_r1_overall_scores:
@@ -487,6 +489,16 @@ class MASR1Trainer(RayPPOTrainer):
             self._validation_per_file_metrics = {}
             main_rank_print(f"{'='*60}\n")
 
+        # Build combined validation batch so logging metadata length matches sample_inputs/sample_outputs
+        if all_validation_batches:
+            combined_validation_batch = (
+                DataProto.concat(all_validation_batches)
+                if len(all_validation_batches) > 1
+                else all_validation_batches[0]
+            )
+        else:
+            combined_validation_batch = None
+
         # Log validation samples to wandb
         self.validation_table = maybe_log_val_generations_to_wandb(
             inputs=sample_inputs, 
@@ -495,9 +507,19 @@ class MASR1Trainer(RayPPOTrainer):
             config=self.config,
             global_steps=self.global_steps,
             validation_table=getattr(self, 'validation_table', None),
-            test_batch=first_batch_test_batch if first_batch_test_batch is not None else None,
-            reward_extra_info=first_batch_reward_extra_info if first_batch_reward_extra_info is not None else None
+            test_batch=combined_validation_batch,
+            reward_extra_info=reward_extra_infos_dict
         )
+
+        val_data_dir = self.config.trainer.get("validation_data_dir", None)
+        if val_data_dir:
+            self._dump_generations(
+                inputs=sample_inputs,
+                outputs=sample_outputs,
+                scores=sample_scores,
+                reward_extra_infos_dict=reward_extra_infos_dict,
+                dump_path=val_data_dir,
+            )
         
         # Log per-file validation tables if multiple validation files were provided
         if len(samples_by_file) > 1:
@@ -740,6 +762,10 @@ class MASR1Trainer(RayPPOTrainer):
                 val_metrics_converted = convert_numpy_types(val_metrics)
                 with open(os.path.join(self.config.actor_rollout_ref.model.path, f'{self.problem_type}_metrics.json'), 'w') as f:
                     json.dump(val_metrics_converted, f)
+
+            if self.config.trainer.get("val_only", False):
+                pp.status("Validation", "Validation-only mode enabled, skipping training", "success")
+                return
                     
         # we start from step 1
         self.global_steps += 1

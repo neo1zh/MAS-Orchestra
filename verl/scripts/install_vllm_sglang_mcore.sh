@@ -11,6 +11,9 @@ if [ $USE_SGLANG -eq 1 ]; then
 fi
 pip install --no-cache-dir "vllm==0.8.5.post1" "torch==2.6.0" "torchvision==0.21.0" "torchaudio==2.6.0" "tensordict==0.6.2" torchdata
 
+# vllm==0.8.5.post1 requires opentelemetry-{api,sdk} >=1.26,<1.27
+pip install --no-cache-dir "opentelemetry-api==1.26.0" "opentelemetry-sdk==1.26.0" "opentelemetry-semantic-conventions==0.47b0"
+
 echo "2. install basic packages"
 pip install "transformers[hf_xet]>=4.51.0" accelerate datasets peft hf-transfer \
     "numpy<2.0.0" "pyarrow>=15.0.0" pandas \

@@ -353,6 +353,19 @@ class AgentSystem():
                 initialize_offline_resources
             )
             
+            # Skip search bootstrap unless WebSearch is part of the active archive.
+            init_archive = get_global("global_init_archive") or []
+            if "WebSearch" not in init_archive:
+                print("🔧 AgentSystem: WebSearch not in init_archive, skipping search resource initialization.")
+                return
+
+            # In mock mode, web-search resources should never be initialized.
+            model_sampler_map = get_global("global_model_sampler_map") or {}
+            has_mock_sampler = any(getattr(sampler, "mock_output", False) for sampler in model_sampler_map.values())
+            if has_mock_sampler:
+                print("🔧 AgentSystem: Mock sampler mode detected, skipping search resource initialization.")
+                return
+
             web_search_type = get_global("global_web_search_type")
             
             if web_search_type == "online":
@@ -460,6 +473,19 @@ class AgentSystem():
 
     async def WebSearchAgent(self, agent_input, model):
         """Async Web Search Agent with reasoning - uses online or offline based on global_web_search_type"""
+        # In mock mode, avoid external search/retriever dependencies entirely.
+        model_sampler_map = get_global("global_model_sampler_map") or {}
+        has_mock_sampler = any(getattr(sampler, "mock_output", False) for sampler in model_sampler_map.values())
+        if has_mock_sampler:
+            print("Using mock WebSearchAgent response")
+            return (
+                "Search results:\n\n"
+                "--- SOURCE 1: Mock Source ---\n"
+                "URL: https://example.com/mock\n\n"
+                "SUMMARY:\n"
+                "Mock web-search content for validation-only rollout."
+            )
+
         # Dynamically get the correct function based on current global setting
         web_search_type = get_global("global_web_search_type")
         

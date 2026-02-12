@@ -509,9 +509,12 @@ def create_raw_data_datasets(config, tokenizer):
                     main_rank_print(f"  - Processing sample {i+1}/{len(df)}...")
                 
                 try:
-                    # Extract prompt data
+                    # Extract prompt data. Support both MAS-style ('prompt')
+                    # and plain QA parquet schemas such as AIME ('problem').
                     prompt_data = row.get('prompt', None)
-                    if prompt_data is None:
+                    if prompt_data is None or (isinstance(prompt_data, float) and pd.isna(prompt_data)):
+                        prompt_data = row.get('problem', None)
+                    if prompt_data is None or (isinstance(prompt_data, float) and pd.isna(prompt_data)):
                         continue
                     
                     # TODO: The running one is still skip, you may want to resume if you continue the running 
@@ -521,15 +524,24 @@ def create_raw_data_datasets(config, tokenizer):
                     # Check if ground_truth exists and is not empty in reward_model field
                     reward_model = row.get('reward_model', None)
                     if reward_model is None or not isinstance(reward_model, dict):
-                        main_rank_print(f"  - Sample {i+1}: reward_model is missing or invalid, using default ('no answer')")
-                        reward_model = {'ground_truth': 'no answer'}
+                        # Fallback for datasets with direct solution column (e.g., AIME).
+                        solution = row.get('solution', None)
+                        if solution is not None and not (isinstance(solution, float) and pd.isna(solution)) and str(solution).strip() != "":
+                            reward_model = {'ground_truth': str(solution)}
+                        else:
+                            main_rank_print(f"  - Sample {i+1}: reward_model is missing or invalid, using default ('no answer')")
+                            reward_model = {'ground_truth': 'no answer'}
                     
                     ground_truth = reward_model.get('ground_truth', None)
                     if ground_truth is None or ground_truth == "" or (isinstance(ground_truth, str) and ground_truth.strip() == ""):
                         main_rank_print(f"  - Sample {i+1}: ground_truth is empty, replacing with 'no answer'")
                         question = _extract_question(prompt_data)
                         main_rank_print(f"  - Sample {i+1}: question: {question[:100]}...")
-                        reward_model['ground_truth'] = 'no answer'
+                        solution = row.get('solution', None)
+                        if solution is not None and not (isinstance(solution, float) and pd.isna(solution)) and str(solution).strip() != "":
+                            reward_model['ground_truth'] = str(solution)
+                        else:
+                            reward_model['ground_truth'] = 'no answer'
                     # ------------------------------------------------------------
 
                     # Extract question
@@ -562,6 +574,8 @@ def create_raw_data_datasets(config, tokenizer):
                     processed_sample = {
                         'question': question,  # Modified question (unique if duplicate)
                         'raw_prompt': prompt_data,  # Keep original prompt data
+                        'prompt': prompt_data,  # Keep compatibility with prompt-based pipelines
+                        'reward_model': reward_model,  # Ensure ground truth is present
                         'source_file': file_path,  # Track which file this sample came from
                     }
                     
@@ -1141,4 +1155,3 @@ def save_building_blocks_evaluation_results(questions, batch, batch_building_blo
         pp.status("Wandb", "wandb not installed - skipping table upload", "warning")
     except Exception as e:
         pp.status("Wandb", f"Failed to upload tables: {e}", "error")
-

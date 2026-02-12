@@ -31,30 +31,36 @@ class VLLMCompletionSampler(SamplerBase):
         system_message: str | None = None,
         temperature: float = 0.5,
         model: str | None = None,
-    ):        
-    
+        mock_output: bool = False,
+    ):
+        self.system_message = system_message
+        self.temperature = temperature
+        self.model = model
+        self.mock_output = mock_output
+        self.client = None
+
+        if self.mock_output:
+            print("VLLM mock_output init: True")
+            return
+
         try:
             model_api_map = {
                 'qwen-2.5-32b-instr': '8082'
             }
             self.api_key_name = "OPENAI_API_KEY"
-            self.system_message = system_message
-            self.temperature = temperature
             openai_api_key = "EMPTY"
 
             base_port = os.getenv("BASE_PORT")
             if base_port:
                 openai_api_base = f"http://localhost:{base_port}/v1"
             else:
-                openai_api_base = f"http://localhost:{model_api_map[model]}/v1"
+                openai_api_base = f"http://localhost:{model_api_map[self.model]}/v1"
 
             self.client = AsyncOpenAI(
                 # defaults to os.environ.get("OPENAI_API_KEY")
                 api_key=openai_api_key,
                 base_url=openai_api_base,
             )
-            models = self.client.models.list()
-            self.model = models.data[0].id     
 
         except Exception as e:
             print(f'warning VLLM: {e}')
@@ -64,6 +70,13 @@ class VLLMCompletionSampler(SamplerBase):
         return {"role": str(role), "content": content}
 
     async def __call__(self, message_list: MessageList, temperature=None, response_format=None) -> str:
+        if self.mock_output:
+            return "<thinking>This is a mock output</thinking><answer>This is a mock answer</answer><correct>True</correct><feedback>This is a mock feedback</feedback>"
+
+        if self.client is None:
+            print("VLLM: client is not initialized")
+            return ""
+
         if self.system_message:
             message_list = [self._pack_message("system", self.system_message)] + message_list
         trial = 0

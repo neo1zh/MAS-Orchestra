@@ -78,7 +78,8 @@ class BaseDatasetProcessor:
                     model_sampler_map[model_name] = VLLMCompletionSampler(
                         model=model_name_to_use,
                         temperature=sampler_config.get('temperature', 0.5),
-                        system_message=sampler_config.get('system_message', None)
+                        system_message=sampler_config.get('system_message', None),
+                        mock_output=mock_output,
                     )
                 else:
                     raise ValueError(f"Unsupported sampler type '{sampler_type}' for model '{model_name}'. Only 'ChatCompletionSampler', 'TogetherCompletionSampler', and 'VLLMCompletionSampler' are supported.")
